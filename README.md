@@ -223,7 +223,7 @@ chmod +x scripts/generate-traffic.sh
 
 ## Validation Checklist
 
-### Section 1: OpenTelemetry (40%)
+### Section 1: OpenTelemetry
 - [ ] OTel Agent DaemonSet running on all nodes (`kubectl get pods -l app=otel-agent`)
 - [ ] OTel Gateway Deployment running (`kubectl get pods -l app=otel-collector-gateway`)
 - [ ] Services visible in Kibana → APM → Services: `frontend`, `cartservice`, `paymentservice`
@@ -233,13 +233,13 @@ chmod +x scripts/generate-traffic.sh
 - [ ] Custom metrics queryable in Metrics Explorer (`cart.items_added`, `payment.attempts`)
 - [ ] Error spans with stack traces visible in APM → Errors
 
-### Section 2: RUM & Dashboards (30%)
+### Section 2: RUM & Dashboards
 - [ ] Kibana → Observability → User Experience → Core Web Vitals panels populated
 - [ ] Browser page-load span visible as root of a trace in APM → Traces
 - [ ] All 3 dashboards importable from NDJSON and display data
 - [ ] Dashboard controls (time range, service filter) functional
 
-### Section 3: Infrastructure (30%)
+### Section 3: Infrastructure
 - [ ] Both cluster nodes visible in Kibana → Infrastructure → Inventory → Hosts
 - [ ] PostgreSQL and Redis dashboards populated with live metrics
 - [ ] NGINX metrics visible in Metrics Explorer
