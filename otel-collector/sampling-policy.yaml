@@ -1,0 +1,51 @@
+# Tail-Based Sampling Policy Documentation
+# Applied at the Gateway Collector only (not at agents)
+
+## Why Tail-Based (not Head-Based) Sampling?
+
+Head-based sampling makes a keep/drop decision at trace start before all spans are collected.
+This means errors and slow requests may be dropped before we know they are important.
+
+Tail-based sampling buffers complete traces (decision_wait: 10s) then evaluates the full
+trace against ordered policies. This guarantees 100% capture of errors and latency outliers.
+
+## Policy Evaluation Order
+
+Policies are evaluated in order. First match wins.
+
+### 1. errors-policy (ALWAYS SAMPLE)
+- Condition: Any span in the trace has status_code = ERROR
+- Rationale: All errors must be captured for incident investigation and error budgets.
+- Expected volume: ~2–5% of total traces
+
+### 2. slow-traces-policy (ALWAYS SAMPLE)
+- Condition: Total trace latency > 2000ms
+- Rationale: Latency outliers are critical for SLO tracking and performance regression detection.
+  The 2000ms threshold aligns with the "Frustrated" Apdex category.
+- Expected volume: ~1–3% of total traces
+
+### 3. checkout-policy (ALWAYS SAMPLE)
+- Condition: transaction.name matches checkout/payment/cart critical paths
+- Rationale: These are revenue-generating flows. 100% sampling provides accurate funnel
+  analytics and ensures no lost payment traces even under high load.
+- Expected volume: ~5–10% of total traces
+
+### 4. probabilistic-10pct (SAMPLE 10%)
+- Condition: All remaining healthy, fast, non-critical traces
+- Rationale: 10% provides statistically significant latency distributions and throughput
+  metrics while reducing Elasticsearch storage costs by ~90% for routine traffic.
+- Expected volume: 10% of remaining ~85% of traces
+
+## Estimated Overall Sampling Rate
+~20–25% of all traces are retained.
+~100% of errors, slowness, and critical transactions are retained.
+
+## Storage Impact
+Without sampling: ~1M traces/day * 50KB avg = ~50GB/day
+With this policy:  ~200K traces/day = ~10GB/day
+Savings: ~80% storage reduction with full observability on important signals.
+
+## Tuning Guidance
+- Increase probabilistic_percentage to 25% if debugging a specific service
+- Decrease decision_wait to 5s if memory pressure is observed at the gateway
+- Add a string_attribute policy for new critical service names as the architecture evolves

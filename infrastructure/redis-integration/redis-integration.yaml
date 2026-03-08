@@ -1,0 +1,55 @@
+# infrastructure/redis-integration/redis-integration.yaml
+# Elastic Agent Redis integration configuration
+
+name: redis
+type: redis
+enabled: true
+streams:
+  - data_stream:
+      type: metrics
+      dataset: redis.info
+    enabled: true
+    period: 30s
+    hosts:
+      - "redis-master:6379"
+    password: "${REDIS_PASSWORD}"
+    # Key metrics collected:
+    #   redis.info.clients.connected       — active client connections
+    #   redis.info.memory.used.value       — RSS memory in bytes
+    #   redis.info.memory.max_value        — maxmemory config value
+    #   redis.info.stats.keyspace_hits     — cache hit count
+    #   redis.info.stats.keyspace_misses   — cache miss count
+    #   redis.info.stats.evicted_keys      — keys evicted due to maxmemory policy
+    #   redis.info.replication.backlog_size — replication lag indicator
+    #   redis.info.persistence.rdb.last_bgsave_status — backup health
+
+  - data_stream:
+      type: metrics
+      dataset: redis.keyspace
+    enabled: true
+    period: 30s
+    hosts:
+      - "redis-master:6379"
+    password: "${REDIS_PASSWORD}"
+
+  - data_stream:
+      type: logs
+      dataset: redis.slowlog
+    enabled: true
+    period: 30s
+    hosts:
+      - "redis-master:6379"
+    password: "${REDIS_PASSWORD}"
+    # Captures commands that exceeded slowlog-log-slower-than (default 10ms)
+    # View in: Kibana > Discover > filter dataset:redis.slowlog
+
+---
+# ── Useful KQL queries for Redis investigation ────────────────────────────
+# Cache hit ratio:
+#   redis.info.stats.keyspace_hits / (redis.info.stats.keyspace_hits + redis.info.stats.keyspace_misses)
+#
+# Memory utilisation:
+#   redis.info.memory.used.value / redis.info.memory.max_value * 100
+#
+# Top slow commands:
+#   dataset:redis.slowlog | sort redis.slowlog.duration.us desc

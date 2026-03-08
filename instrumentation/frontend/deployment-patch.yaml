@@ -1,0 +1,32 @@
+# instrumentation/frontend/deployment-patch.yaml
+# kubectl patch -f this file OR merge into the main kubernetes-manifests.yaml
+# Adds OTel environment variables and go.mod dependency annotations
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "$(NODE_IP):4317"
+            - name: OTEL_SERVICE_NAME
+              value: "frontend"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "deployment.environment=assessment,service.namespace=online-boutique"
+            - name: OTEL_PROPAGATORS
+              value: "tracecontext,baggage"
+            - name: OTEL_TRACES_SAMPLER
+              value: "always_on"
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          # Append to existing ports if not present
+          ports:
+            - containerPort: 8080
+              name: http

@@ -1,0 +1,49 @@
+# rum/apm-server-rum-patch.yaml
+# Patch for the Elastic APM Server Helm deployment to enable RUM + CORS
+# Apply with: helm upgrade apm-server elastic/apm-server -f rum/apm-server-rum-patch.yaml
+
+apmConfig:
+  apm-server.yml: |
+    apm-server:
+      host: "0.0.0.0:8200"
+
+      # ── RUM (Real User Monitoring) ────────────────────────────────────
+      rum:
+        enabled: true
+
+        # Allow the frontend origin to submit RUM data
+        # In production: replace * with your actual frontend domain
+        allow_origins:
+          - "*"
+
+        allow_headers:
+          - "Content-Type"
+          - "Authorization"
+          - "traceparent"
+          - "tracestate"
+
+        allow_service_names:
+          - "frontend-browser"
+
+        # Source map upload enables stack trace deobfuscation in Kibana
+        source_mapping:
+          enabled: true
+          elasticsearch:
+            hosts: ["elasticsearch-master:9200"]
+            username: "${ELASTICSEARCH_USERNAME}"
+            password: "${ELASTICSEARCH_PASSWORD}"
+
+      # ── Auth ──────────────────────────────────────────────────────────
+      auth:
+        secret_token: "${APM_SECRET_TOKEN}"
+
+      # ── Output ────────────────────────────────────────────────────────
+    output.elasticsearch:
+      hosts: ["elasticsearch-master:9200"]
+      username: "${ELASTICSEARCH_USERNAME}"
+      password: "${ELASTICSEARCH_PASSWORD}"
+      index: "apm-%{[observer.version]}"
+
+    # ── Kibana connection (for central config & source maps) ──────────
+    setup.kibana:
+      host: "kibana-kibana:5601"

@@ -1,0 +1,92 @@
+# infrastructure/nginx-integration/nginx-integration.yaml
+# Elastic Agent NGINX integration for the NGINX Ingress Controller
+
+name: nginx
+type: nginx
+enabled: true
+streams:
+  # ── Metrics via stub_status ────────────────────────────────────────────
+  - data_stream:
+      type: metrics
+      dataset: nginx.stubstatus
+    enabled: true
+    period: 30s
+    hosts:
+      - "http://ingress-nginx-controller-metrics.ingress-nginx.svc.cluster.local:10254/nginx_status"
+    # Collects: active connections, accepts, handled, requests, reading, writing, waiting
+
+  # ── Access logs ────────────────────────────────────────────────────────
+  - data_stream:
+      type: logs
+      dataset: nginx.access
+    enabled: true
+    paths:
+      - /var/log/nginx/access.log
+    tags:
+      - nginx-access
+      - ingress
+
+  # ── Error logs ─────────────────────────────────────────────────────────
+  - data_stream:
+      type: logs
+      dataset: nginx.error
+    enabled: true
+    paths:
+      - /var/log/nginx/error.log
+    tags:
+      - nginx-error
+      - ingress
+
+---
+# ── NGINX Ingress ConfigMap for structured JSON access logs ───────────────
+# Apply with: kubectl apply -f nginx-log-format-configmap.yaml
+
+nginx_log_format_configmap: |
+  apiVersion: v1
+  kind: ConfigMap
+  metadata:
+    name: ingress-nginx-controller
+    namespace: ingress-nginx
+  data:
+    log-format-upstream: >-
+      {
+        "time": "$time_iso8601",
+        "remote_addr": "$remote_addr",
+        "x_forwarded_for": "$http_x_forwarded_for",
+        "request_id": "$req_id",
+        "remote_user": "$remote_user",
+        "bytes_sent": $bytes_sent,
+        "request_time": $request_time,
+        "status": $status,
+        "vhost": "$host",
+        "request_proto": "$server_protocol",
+        "path": "$uri",
+        "request_query": "$args",
+        "request_length": $request_length,
+        "duration": $request_time,
+        "method": "$request_method",
+        "http_referrer": "$http_referer",
+        "http_user_agent": "$http_user_agent",
+        "upstream_addr": "$upstream_addr",
+        "upstream_status": "$upstream_status",
+        "upstream_response_time": "$upstream_response_time",
+        "upstream_connect_time": "$upstream_connect_time",
+        "upstream_header_time": "$upstream_header_time",
+        "ssl_protocol": "$ssl_protocol",
+        "ssl_cipher": "$ssl_cipher"
+      }
+
+---
+# ── OTel Prometheus receiver scrape config (alternative to Elastic Agent) ─
+# Add to values-gateway.yaml under receivers.prometheus.config.scrape_configs:
+#
+# - job_name: "nginx-ingress-controller"
+#   scrape_interval: 30s
+#   metrics_path: /metrics
+#   static_configs:
+#     - targets:
+#         - "ingress-nginx-controller-metrics.ingress-nginx.svc.cluster.local:10254"
+#   metric_relabel_configs:
+#     - source_labels: [__name__]
+#       regex: "nginx_ingress_controller_(requests|request_duration.*|connect_duration.*|response_size.*|request_size.*|ssl_expire_time.*)"
+#       action: keep

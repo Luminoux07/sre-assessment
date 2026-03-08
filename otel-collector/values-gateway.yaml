@@ -1,0 +1,173 @@
+# OpenTelemetry Collector — Gateway (Deployment) Configuration
+# Central aggregation point; applies tail-based sampling then exports to Elastic APM Server
+
+mode: deployment
+replicaCount: 1
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: "0.96.0"
+
+serviceAccount:
+  create: true
+  name: otel-gateway
+
+ports:
+  otlp-grpc:
+    enabled: true
+    containerPort: 4317
+    servicePort: 4317
+  otlp-http:
+    enabled: true
+    containerPort: 4318
+    servicePort: 4318
+  metrics:
+    enabled: true
+    containerPort: 8888
+    servicePort: 8888
+
+resources:
+  limits:
+    memory: 1Gi
+    cpu: 1000m
+  requests:
+    memory: 512Mi
+    cpu: 200m
+
+# APM secret token injected from Kubernetes secret
+extraEnvs:
+  - name: ELASTIC_APM_SECRET_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: elastic-apm-secret
+        key: secret-token
+  - name: ELASTIC_APM_SERVER_URL
+    valueFrom:
+      secretKeyRef:
+        name: elastic-apm-secret
+        key: server-url
+
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
+
+    # Scrape NGINX ingress controller Prometheus metrics
+    prometheus:
+      config:
+        scrape_configs:
+          - job_name: "nginx-ingress"
+            scrape_interval: 30s
+            metrics_path: /metrics
+            static_configs:
+              - targets:
+                  - "ingress-nginx-controller-metrics.ingress-nginx.svc.cluster.local:10254"
+          - job_name: "otel-agent-self"
+            scrape_interval: 30s
+            static_configs:
+              - targets:
+                  - "otel-agent:8888"
+
+  processors:
+    memory_limiter:
+      check_interval: 5s
+      limit_mib: 800
+      spike_limit_mib: 200
+
+    batch:
+      send_batch_size: 2000
+      send_batch_max_size: 4000
+      timeout: 15s
+
+    # Tail-based sampling — see sampling-policy.yaml for rationale
+    tail_sampling:
+      decision_wait: 10s
+      num_traces: 50000
+      expected_new_traces_per_sec: 100
+      policies:
+        # Always sample requests that errored
+        - name: errors-policy
+          type: status_code
+          status_code:
+            status_codes: [ERROR]
+
+        # Always sample slow requests (>2 seconds end-to-end)
+        - name: slow-traces-policy
+          type: latency
+          latency:
+            threshold_ms: 2000
+
+        # Always sample checkout and payment transactions (business-critical)
+        - name: checkout-policy
+          type: string_attribute
+          string_attribute:
+            key: "transaction.name"
+            values:
+              - "POST /checkout"
+              - "ChargeServiceImpl/Charge"
+              - "CartService/AddItem"
+            enabled_regex_matching: true
+
+        # 10% probabilistic sampling of all remaining healthy traces
+        - name: probabilistic-10pct
+          type: probabilistic
+          probabilistic:
+            sampling_percentage: 10
+
+  exporters:
+    # Primary: Elastic APM Server via OTLP
+    otlp/elastic:
+      endpoint: "${ELASTIC_APM_SERVER_URL}"
+      headers:
+        Authorization: "Bearer ${ELASTIC_APM_SECRET_TOKEN}"
+      tls:
+        insecure: false
+        insecure_skip_verify: true
+      retry_on_failure:
+        enabled: true
+        initial_interval: 5s
+        max_interval: 60s
+        max_elapsed_time: 300s
+      sending_queue:
+        enabled: true
+        num_consumers: 10
+        queue_size: 1000
+
+    # Debug logging (reduce to 'basic' in production)
+    debug:
+      verbosity: normal
+      sampling_initial: 5
+      sampling_thereafter: 200
+
+  extensions:
+    health_check:
+      endpoint: "0.0.0.0:13133"
+    zpages:
+      endpoint: "0.0.0.0:55679"
+    pprof:
+      endpoint: "0.0.0.0:1777"
+
+  service:
+    extensions: [health_check, zpages, pprof]
+    telemetry:
+      logs:
+        level: info
+      metrics:
+        address: "0.0.0.0:8888"
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, tail_sampling, batch]
+        exporters: [otlp/elastic]
+      metrics:
+        receivers: [otlp, prometheus]
+        processors: [memory_limiter, batch]
+        exporters: [otlp/elastic]
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, batch]
+        exporters: [otlp/elastic]
