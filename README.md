@@ -1,4 +1,4 @@
-# MTN SRE Practical Assessment — Submission
+# SRE Practical Assessment — Submission
 **Candidate Submission | Elastic Stack + OpenTelemetry | March 2026**
 
 ---
